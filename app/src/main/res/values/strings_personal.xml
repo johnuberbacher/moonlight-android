@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for this fork only, kept apart from strings.xml to avoid merge conflicts with upstream -->
+<resources>
+    <string name="auto_connect_no_steam">Steam Big Picture isn\'t in this PC\'s app list. Add it in Sunshine, then try again.</string>
+    <string name="auto_connect_no_app_list">Couldn\'t get the app list from the PC</string>
+</resources>

@@ -45,3 +45,25 @@ app/.externalNativeBuild/
 
 # Prebuilt dependencies
 libs/
+
+# Signing keys and secrets (never commit)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+
+# Local captures and logs from devices
+*.log
+*.hprof
+/captures/
+
+# Steam icons for personal builds. They're Valve's artwork, so keep them off the public repo.
+# Without them, builds just use the normal Moonlight icons.
+/app/src/nonRoot/res/

@@ -95,7 +95,16 @@
 
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
-
+        </activity>
+        <!-- Launcher entry for this fork. The separate task affinity makes it run on every launch,
+             rather than just bringing existing Moonlight screens forward. -->
+        <activity
+            android:name=".AutoConnect"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.autoconnect"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 

@@ -212,8 +212,12 @@ android {
             //
             // TL;DR: Leave the following line alone!
             applicationIdSuffix ".unofficial"
-            resValue "string", "app_label", "Moonlight"
+            resValue "string", "app_label", "Steam"
             resValue "string", "app_label_root", "Moonlight (Root)"
+
+            // Personal builds: sign with this machine's ~/.android/debug.keystore so release
+            // APKs are installable without keeping any keys or passwords in the repo.
+            signingConfig signingConfigs.debug
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
