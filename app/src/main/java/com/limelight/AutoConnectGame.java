@@ -13,6 +13,7 @@ import android.widget.Toast;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.preferences.PreferenceConfiguration;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -24,7 +25,8 @@ import java.security.cert.X509Certificate;
 
 /**
  * The stream, as started by {@link AutoConnect}. Holding Back ends it to reveal
- * {@link AutoConnectSettings}. A short press acts as Back on the PC by sending Escape.
+ * {@link AutoConnectSettings}. A short press acts as Back on the PC by sending B, or
+ * Escape if there's no controller.
  *
  * If {@link HomeButtonService} is enabled, Home opens the Steam menu, pressing it twice ends the
  * session on the PC and goes home, and holding it goes home but leaves the session running.
@@ -32,14 +34,19 @@ import java.security.cert.X509Certificate;
 public class AutoConnectGame extends Game {
     private static final int HOLD_MS = 600;
     private static final int KEY_PRESS_MS = 50;
-    private static final int GUIDE_PRESS_MS = 100;
+    private static final int GAMEPAD_PRESS_MS = 100;
     private static final int DOUBLE_PRESS_MS = 300;
     private static final int QUIT_TIMEOUT_MS = 15000;
     private static final int QUIT_RETRY_MS = 500;
+    private static final int MAX_QUIT_WAIT_MS = 20000;
 
     // The stream that's connected and on screen, if any. Only used on the main thread.
     private static AutoConnectGame activeStream;
     private static volatile Thread quitThread;
+
+    // Set if the system stopped the last stream, such as by turning the screen off, rather than the
+    // user leaving it. Only used on the main thread.
+    private static boolean interrupted;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable openSettings = () -> {
@@ -60,12 +67,20 @@ public class AutoConnectGame extends Game {
         return activeStream;
     }
 
-    /** Blocks until the PC has finished ending the last session, so that we don't resume it */
+    /** Returns whether the last stream was interrupted, and forgets about it */
+    static boolean takeInterrupted() {
+        boolean wasInterrupted = interrupted;
+        interrupted = false;
+        return wasInterrupted;
+    }
+
+    /** Waits for the PC to finish ending the last session, so that we don't resume it */
     static void waitForQuit() {
         Thread thread = quitThread;
         if (thread != null) {
             try {
-                thread.join();
+                // The PC could hang while closing a game, so don't wait forever
+                thread.join(MAX_QUIT_WAIT_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -79,6 +94,16 @@ public class AutoConnectGame extends Game {
             streamConnected = true;
             updateActiveStream();
         });
+    }
+
+    @Override
+    public void connectionTerminated(int errorCode) {
+        // Give Home back to the system while the error is showing
+        runOnUiThread(() -> {
+            streamConnected = false;
+            updateActiveStream();
+        });
+        super.connectionTerminated(errorCode);
     }
 
     @Override
@@ -182,8 +207,29 @@ public class AutoConnectGame extends Game {
         }
 
         LimeLog.info("Opening the Steam menu with Guide on " + gamepad.getName());
-        super.handleKeyDown(guideEvent(KeyEvent.ACTION_DOWN, gamepad));
-        handler.postDelayed(() -> super.handleKeyUp(guideEvent(KeyEvent.ACTION_UP, gamepad)), GUIDE_PRESS_MS);
+        pressOnGamepad(gamepad, KeyEvent.KEYCODE_BUTTON_MODE);
+    }
+
+    private void goBackOnPc() {
+        // Keyboard input makes Steam and many games switch to keyboard prompts, so avoid it if we can
+        InputDevice gamepad = findGamepad();
+        if (gamepad == null) {
+            pressOnPc(0, KeyEvent.KEYCODE_ESCAPE);
+            return;
+        }
+
+        // ControllerHandler swaps A and B if that's enabled, so ask for the one that ends up as B
+        boolean flipped = PreferenceConfiguration.readPreferences(this).flipFaceButtons;
+        pressOnGamepad(gamepad, flipped ? KeyEvent.KEYCODE_BUTTON_A : KeyEvent.KEYCODE_BUTTON_B);
+    }
+
+    private void pressOnGamepad(InputDevice gamepad, int keyCode) {
+        super.handleKeyDown(gamepadEvent(KeyEvent.ACTION_DOWN, gamepad, keyCode));
+        handler.postDelayed(() -> {
+            if (!isDestroyed()) {
+                super.handleKeyUp(gamepadEvent(KeyEvent.ACTION_UP, gamepad, keyCode));
+            }
+        }, GAMEPAD_PRESS_MS);
     }
 
     private static InputDevice findGamepad() {
@@ -198,9 +244,9 @@ public class AutoConnectGame extends Game {
         return null;
     }
 
-    private static KeyEvent guideEvent(int action, InputDevice gamepad) {
+    private static KeyEvent gamepadEvent(int action, InputDevice gamepad, int keyCode) {
         long now = SystemClock.uptimeMillis();
-        return new KeyEvent(now, now, action, KeyEvent.KEYCODE_BUTTON_MODE, 0, 0,
+        return new KeyEvent(now, now, action, keyCode, 0, 0,
                 gamepad.getId(), 0, 0, InputDevice.SOURCE_GAMEPAD);
     }
 
@@ -242,7 +288,7 @@ public class AutoConnectGame extends Game {
 
         handler.removeCallbacks(openSettings);
         if (backDown && !event.isCanceled()) {
-            pressOnPc(0, KeyEvent.KEYCODE_ESCAPE);
+            goBackOnPc();
         }
         backDown = false;
         return true;
@@ -250,6 +296,9 @@ public class AutoConnectGame extends Game {
 
     @Override
     protected void onStop() {
+        // Game always finishes itself when stopped, so check this first
+        interrupted = !isFinishing();
+
         handler.removeCallbacks(openSettings);
         handler.removeCallbacks(openSteamMenu);
         if (pendingHomeHold != null) {

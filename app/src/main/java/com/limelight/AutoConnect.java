@@ -60,6 +60,8 @@ public class AutoConnect extends Activity {
             new Thread(() -> {
                 binder.waitForReady();
                 AutoConnectGame.waitForQuit();
+                // Don't trust a cached state. This can wait for the network, so keep it off the main thread.
+                binder.invalidateStateForComputer(uuid);
                 runOnUiThread(() -> startPolling(binder, attempt));
             }).start();
         }
@@ -71,6 +73,9 @@ public class AutoConnect extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+
+        // We're about to reconnect anyway
+        AutoConnectGame.takeInterrupted();
 
         currentAttempt++;
         doneWaiting = false;
@@ -157,8 +162,6 @@ public class AutoConnect extends Activity {
             return;
         }
 
-        // Don't trust a cached state
-        binder.invalidateStateForComputer(uuid);
         binder.startPolling(details -> {
             if (!uuid.equals(details.uuid) || details.state == ComputerDetails.State.UNKNOWN) {
                 return;
