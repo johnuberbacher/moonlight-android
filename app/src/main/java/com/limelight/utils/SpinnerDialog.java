@@ -4,31 +4,31 @@ import java.util.ArrayList;
 import java.util.Iterator;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.DialogInterface.OnCancelListener;
 
+import com.limelight.ui.LoadingScreen;
+
 public class SpinnerDialog implements Runnable,OnCancelListener {
-    private final String title;
     private final String message;
     private final Activity activity;
-    private ProgressDialog progress;
+    private LoadingScreen progress;
     private final boolean finish;
 
     private static final ArrayList<SpinnerDialog> rundownDialogs = new ArrayList<>();
 
-    private SpinnerDialog(Activity activity, String title, String message, boolean finish)
+    private SpinnerDialog(Activity activity, String message, boolean finish)
     {
         this.activity = activity;
-        this.title = title;
         this.message = message;
         this.progress = null;
         this.finish = finish;
     }
 
+    // The title isn't shown in this fork. It's only here to keep callers the same as upstream.
     public static SpinnerDialog displayDialog(Activity activity, String title, String message, boolean finish)
     {
-        SpinnerDialog spinner = new SpinnerDialog(activity, title, message, finish);
+        SpinnerDialog spinner = new SpinnerDialog(activity, message, finish);
         activity.runOnUiThread(spinner);
         return spinner;
     }
@@ -75,11 +75,8 @@ public class SpinnerDialog implements Runnable,OnCancelListener {
 
         if (progress == null)
         {
-            progress = new ProgressDialog(activity);
+            progress = new LoadingScreen(activity, message);
 
-            progress.setTitle(title);
-            progress.setMessage(message);
-            progress.setProgressStyle(ProgressDialog.STYLE_SPINNER);
             progress.setOnCancelListener(this);
 
             // If we want to finish the activity when this is killed, make it cancellable

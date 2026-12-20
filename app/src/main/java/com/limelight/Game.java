@@ -2473,7 +2473,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // Update GameManager state to indicate we're in game
                 UiHelper.notifyStreamConnected(Game.this);
 
-                hideSystemUi(1000);
+                // The loading screen already hid the system UI, so don't let it reappear
+                hideSystemUi(0);
             }
         });
 

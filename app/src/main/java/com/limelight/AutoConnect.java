@@ -1,12 +1,10 @@
 package com.limelight;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
 import android.app.Service;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.os.Bundle;
 import android.os.IBinder;
 
 import com.limelight.binding.PlatformBinding;
@@ -18,9 +16,9 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.preferences.StreamSettings;
+import com.limelight.ui.LoadingScreen;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
-import com.limelight.utils.UiHelper;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -31,7 +29,10 @@ import java.util.Locale;
 /**
  * Launcher entry point for this fork. If exactly one PC is paired, goes straight to streaming it:
  * resumes whatever is running, or starts Steam Big Picture. Settings sits behind the stream, so
- * that's where Back leads. The PC list only opens if there's no PC to use or it can't be reached.
+ * that's where holding Back leads. The PC list only opens if there's no PC to use or it can't be reached.
+ *
+ * This stays at the bottom of the task, underneath Settings and the stream, and connects each time
+ * it becomes visible. Sharing one task avoids an app switch animation when the stream opens.
  *
  * This is deliberately self-contained to keep merges from upstream simple.
  */
@@ -39,21 +40,26 @@ public class AutoConnect extends Activity {
     private static final int MAX_WAKE_TRIES = 10;
 
     private String uuid;
-    private int wakeTriesLeft = MAX_WAKE_TRIES;
-    private ProgressDialog spinner;
+    private int wakeTriesLeft;
+    private LoadingScreen spinner;
     private boolean bound;
 
     // Set once we've stopped waiting for the PC. Only used on the main thread.
     private boolean doneWaiting;
+
+    // Changes whenever we start or stop connecting, so that callbacks from an earlier attempt can
+    // be ignored. Only used on the main thread.
+    private int currentAttempt;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             ComputerManagerService.ComputerManagerBinder binder =
                     (ComputerManagerService.ComputerManagerBinder) service;
+            int attempt = currentAttempt;
             new Thread(() -> {
                 binder.waitForReady();
-                runOnUiThread(() -> startPolling(binder));
+                runOnUiThread(() -> startPolling(binder, attempt));
             }).start();
         }
 
@@ -62,8 +68,12 @@ public class AutoConnect extends Activity {
     };
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onStart() {
+        super.onStart();
+
+        currentAttempt++;
+        doneWaiting = false;
+        wakeTriesLeft = MAX_WAKE_TRIES;
 
         uuid = findOnlyPairedComputer();
         if (uuid == null) {
@@ -71,11 +81,7 @@ public class AutoConnect extends Activity {
             return;
         }
 
-        UiHelper.notifyNewRootView(this);
-
-        spinner = new ProgressDialog(this);
-        spinner.setTitle(R.string.conn_establishing_title);
-        spinner.setMessage(getString(R.string.applist_connect_msg));
+        spinner = new LoadingScreen(this, getString(R.string.applist_connect_msg));
         spinner.setCanceledOnTouchOutside(false);
         spinner.setOnCancelListener(dialog -> openScreen(StreamSettings.class));
         spinner.show();
@@ -88,15 +94,8 @@ public class AutoConnect extends Activity {
     protected void onStop() {
         super.onStop();
 
+        currentAttempt++;
         Dialog.closeDialogs();
-        finish();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-
-        doneWaiting = true;
         dismissSpinner();
         unbind();
     }
@@ -152,8 +151,8 @@ public class AutoConnect extends Activity {
         return found;
     }
 
-    private void startPolling(ComputerManagerService.ComputerManagerBinder binder) {
-        if (isFinishing() || isDestroyed()) {
+    private void startPolling(ComputerManagerService.ComputerManagerBinder binder, int attempt) {
+        if (attempt != currentAttempt || isFinishing()) {
             return;
         }
 
@@ -176,12 +175,13 @@ public class AutoConnect extends Activity {
                 }
             }
 
-            runOnUiThread(() -> onComputerResult(details, binder));
+            runOnUiThread(() -> onComputerResult(details, binder, attempt));
         });
     }
 
-    private void onComputerResult(ComputerDetails details, ComputerManagerService.ComputerManagerBinder binder) {
-        if (doneWaiting || isFinishing()) {
+    private void onComputerResult(ComputerDetails details, ComputerManagerService.ComputerManagerBinder binder,
+                                  int attempt) {
+        if (attempt != currentAttempt || doneWaiting || isFinishing()) {
             return;
         }
         doneWaiting = true;
@@ -194,11 +194,11 @@ public class AutoConnect extends Activity {
             showError(R.string.scut_not_paired);
         }
         else {
-            new Thread(() -> startStream(details, binder)).start();
+            new Thread(() -> startStream(details, binder, attempt)).start();
         }
     }
 
-    private void startStream(ComputerDetails details, ComputerManagerService.ComputerManagerBinder binder) {
+    private void startStream(ComputerDetails details, ComputerManagerService.ComputerManagerBinder binder, int attempt) {
         NvApp target = null;
         int errorId = R.string.auto_connect_no_steam;
         try {
@@ -219,7 +219,7 @@ public class AutoConnect extends Activity {
         final int finalErrorId = errorId;
         runOnUiThread(() -> {
             // The user may have left while we were waiting
-            if (isFinishing() || isDestroyed()) {
+            if (attempt != currentAttempt || isFinishing()) {
                 return;
             }
 
@@ -229,10 +229,13 @@ public class AutoConnect extends Activity {
             }
 
             startActivities(new Intent[] {
-                    newRootIntent(StreamSettings.class),
+                    new Intent(this, AutoConnectSettings.class),
                     ServerHelper.createStartIntent(this, app, details, binder)
+                            .setClass(this, AutoConnectGame.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             });
-            finish();
+            // Both sides show the same loading screen, so switch without a visible transition
+            overridePendingTransition(0, 0);
         });
     }
 
