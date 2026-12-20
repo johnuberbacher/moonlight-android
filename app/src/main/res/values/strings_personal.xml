@@ -3,4 +3,7 @@
 <resources>
     <string name="auto_connect_no_steam">Steam Big Picture isn\'t in this PC\'s app list. Add it in Sunshine, then try again.</string>
     <string name="auto_connect_no_app_list">Couldn\'t get the app list from the PC</string>
+    <string name="home_button_service_label">Steam Home button</string>
+    <string name="home_button_service_description">Only while streaming: press Home for the Steam menu, press it twice to end the session on your PC and leave, or hold it to leave without ending anything.</string>
+    <string name="quit_failed">Couldn\'t end the session on the PC. Your game may still be running.</string>
 </resources>

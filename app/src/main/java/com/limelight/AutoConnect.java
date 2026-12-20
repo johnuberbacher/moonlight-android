@@ -59,6 +59,7 @@ public class AutoConnect extends Activity {
             int attempt = currentAttempt;
             new Thread(() -> {
                 binder.waitForReady();
+                AutoConnectGame.waitForQuit();
                 runOnUiThread(() -> startPolling(binder, attempt));
             }).start();
         }
